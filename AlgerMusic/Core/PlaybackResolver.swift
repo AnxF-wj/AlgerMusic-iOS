@@ -1,0 +1,110 @@
+import Foundation
+
+@MainActor
+final class MusicLibrary: ObservableObject {
+    @Published var recommendPlaylists: [OnlinePlaylist] = []
+    @Published var toplists: [OnlinePlaylist] = []
+    @Published var newSongs: [Song] = []
+    @Published var isLoading = false
+    @Published var errorText: String?
+    @Published var lastRefresh: Double = 0
+
+    func refresh(apiBase: String, force: Bool = false) async {
+        if isLoading { return }
+        if !force && !recommendPlaylists.isEmpty && Date().timeIntervalSince1970 - lastRefresh < 600 {
+            return
+        }
+        isLoading = true
+        errorText = nil
+        let svc = NeteaseService(apiBase: apiBase)
+
+        async let rec = try? svc.recommendPlaylists(limit: 12)
+        async let top = try? svc.toplists()
+        async let new = try? svc.newSongs(limit: 10)
+
+        let r = await rec
+        let t = await top
+        let n = await new
+
+        if let r { recommendPlaylists = r }
+        if let t {
+            toplists = Array(t.prefix(12))
+        }
+        if let n { newSongs = n }
+
+        if recommendPlaylists.isEmpty && toplists.isEmpty && newSongs.isEmpty {
+            errorText = "数据加载失败，请检查网络或在设置中配置 API 服务器"
+        }
+        lastRefresh = Date().timeIntervalSince1970
+        isLoading = false
+    }
+
+    func search(keyword: String, apiBase: String) async -> [Song] {
+        let svc = NeteaseService(apiBase: apiBase)
+        do {
+            return try await svc.search(keyword: keyword, limit: 50)
+        } catch {
+            errorText = error.localizedDescription
+            return []
+        }
+    }
+
+    func playlist(id: String, apiBase: String) async -> (OnlinePlaylist, [Song])? {
+        let svc = NeteaseService(apiBase: apiBase)
+        do {
+            return try await svc.playlistDetail(id: id, limit: 400)
+        } catch {
+            errorText = error.localizedDescription
+            return nil
+        }
+    }
+}
+
+@MainActor
+final class PlaybackResolver: PlaybackResolving {
+    weak var store: AppStore?
+    weak var sources: SourceManager?
+
+    func resolve(song: Song, quality: AudioQuality) async -> PlaybackResolution? {
+        let preferJS = store?.settings.preferJSSource ?? true
+
+        if preferJS {
+            if let r = await sources?.resolve(song: song, quality: quality) {
+                return r
+            }
+        }
+
+        let svc = NeteaseService(apiBase: store?.settings.apiBase ?? "")
+        let qualities: [AudioQuality] = [quality, .exhigh, .higher, .standard]
+        for q in qualities {
+            do {
+                if let url = try await svc.songURL(id: song.songId, quality: q) {
+                    return PlaybackResolution(url: url)
+                }
+            } catch {
+                continue
+            }
+        }
+
+        if !preferJS {
+            if let r = await sources?.resolve(song: song, quality: quality) {
+                return r
+            }
+        }
+        return nil
+    }
+
+    func fetchLyric(song: Song) async -> (String, String?)? {
+        if let r = await sources?.fetchLyric(song: song), !r.0.isEmpty {
+            return r
+        }
+        let svc = NeteaseService(apiBase: store?.settings.apiBase ?? "")
+        do {
+            let res = try await svc.lyric(id: song.songId)
+            if !res.0.isEmpty { return res }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+}
