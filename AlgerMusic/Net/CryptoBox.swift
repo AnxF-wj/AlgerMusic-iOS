@@ -35,7 +35,8 @@ enum CryptoBox {
         let keyLen = key.count
         guard keyLen == 16 || keyLen == 24 || keyLen == 32 else { return nil }
         var outLength = 0
-        var out = Data(count: data.count + 16)
+        let capacity = data.count + 16
+        var out = Data(count: capacity)
         let ivData = iv ?? Data(count: 16)
         let options = CCOptions(kCCOptionPKCS7Padding) | (ecb ? CCOptions(kCCOptionECBMode) : 0)
 
@@ -49,7 +50,7 @@ enum CryptoBox {
                                 keyPtr.baseAddress, keyLen,
                                 ecb ? nil : ivPtr.baseAddress,
                                 dataPtr.baseAddress, data.count,
-                                outPtr.baseAddress, out.count,
+                                outPtr.baseAddress, capacity,
                                 &outLength)
                     }
                 }
