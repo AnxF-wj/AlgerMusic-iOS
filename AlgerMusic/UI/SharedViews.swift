@@ -12,71 +12,70 @@ struct SongRow: View {
     @EnvironmentObject private var store: AppStore
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                if let idx = index {
-                    Text("\(idx + 1)")
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundColor(Theme.faint)
-                        .frame(width: 24)
-                }
-                if showCover {
-                    CoverImage(url: song.picURL, size: 46, radius: 10)
-                        .overlay(alignment: .bottomTrailing) {
-                            if player.current?.id == song.id && player.isPlaying {
-                                Image(systemName: "waveform")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(3)
-                                    .background(Theme.accent)
-                                    .clipShape(Circle())
-                                    .offset(x: 3, y: 3)
-                            }
-                        }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(song.name)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(player.current?.id == song.id ? Theme.accent : Theme.text)
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(song.artist)
-                            .lineLimit(1)
-                        if !song.album.isEmpty {
-                            Text("·")
-                            Text(song.album).lineLimit(1)
-                        }
-                    }
-                    .font(.system(size: 12))
+        HStack(spacing: 12) {
+            if let idx = index {
+                Text("\(idx + 1)")
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
                     .foregroundColor(Theme.faint)
-                }
-                Spacer(minLength: 6)
-                Text(song.durationText)
-                    .font(.system(size: 11, design: .rounded))
-                    .foregroundColor(Theme.faint)
-                Menu {
-                    Button {
-                        store.toggleFavorite(song)
-                    } label: {
-                        Label(store.isFavorite(song) ? "取消收藏" : "收藏", systemImage: "heart")
-                    }
-                    Button {
-                        player.appendToQueue(song)
-                    } label: {
-                        Label("添加到播放队列", systemImage: "text.append")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15))
-                        .foregroundColor(Theme.faint)
-                        .frame(width: 28, height: 32)
-                        .contentShape(Rectangle())
-                }
+                    .frame(width: 24)
             }
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
+            if showCover {
+                CoverImage(url: song.picURL, size: 46, radius: 10)
+                    .overlay(alignment: .bottomTrailing) {
+                        if player.current?.id == song.id && player.isPlaying {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(3)
+                                .background(Theme.accent)
+                                .clipShape(Circle())
+                                .offset(x: 3, y: 3)
+                        }
+                    }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(song.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(player.current?.id == song.id ? Theme.accent : Theme.text)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(song.artist)
+                        .lineLimit(1)
+                    if !song.album.isEmpty {
+                        Text("·")
+                        Text(song.album).lineLimit(1)
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundColor(Theme.faint)
+            }
+            Spacer(minLength: 6)
+            Text(song.durationText)
+                .font(.system(size: 11, design: .rounded))
+                .foregroundColor(Theme.faint)
+            Menu {
+                Button {
+                    store.toggleFavorite(song)
+                } label: {
+                    Label(store.isFavorite(song) ? "取消收藏" : "收藏", systemImage: "heart")
+                }
+                Button {
+                    player.appendToQueue(song)
+                } label: {
+                    Label("添加到播放队列", systemImage: "text.append")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15))
+                    .foregroundColor(Theme.faint)
+                    .frame(width: 34, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { onTap() }
     }
 }
 
