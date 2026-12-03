@@ -75,11 +75,19 @@ final class PlaybackResolver: PlaybackResolving {
         for q in qualities {
             do {
                 if let url = try await svc.songURL(id: song.songId, quality: q) {
-                    return PlaybackResolution(url: url)
+                    if await svc.probePlayable(url) != nil {
+                        return PlaybackResolution(url: url)
+                    }
                 }
             } catch {
                 continue
             }
+        }
+
+        // 外链兜底：免费曲目可直接播放
+        if let outer = svc.outerURL(id: song.songId),
+           let real = await svc.probePlayable(outer) {
+            return PlaybackResolution(url: real)
         }
 
         if !preferJS {

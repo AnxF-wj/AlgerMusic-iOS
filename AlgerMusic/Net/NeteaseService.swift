@@ -51,6 +51,8 @@ struct NeteaseService {
         "Cookie": "appver=2.0.2; os=pc; channel=netease"
     ]
 
+    static let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+
     private func enc(_ s: String) -> String {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&=?+#[]")
@@ -255,6 +257,36 @@ struct NeteaseService {
                                         ])
         if let s = Self.firstURL(json), !s.isEmpty, let real = URL(string: s) { return real }
         return nil
+    }
+
+    /// 官方外链播放地址（免费/无版权限制曲目可直接获取，付费曲会返回极短占位文件）
+    func outerURL(id: String) -> URL? {
+        guard !id.isEmpty else { return nil }
+        var comps = URLComponents(string: "https://music.163.com/song/media/outer/url")
+        comps?.queryItems = [URLQueryItem(name: "id", value: "\(id).mp3")]
+        return comps?.url
+    }
+
+    /// 探测地址是否为真实可播放的音频流
+    func probePlayable(_ url: URL) async -> URL? {
+        var req = URLRequest(url: url)
+        req.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
+        req.setValue(Self.ua, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+        req.timeoutInterval = 12
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse else { return nil }
+            guard (200...299).contains(http.statusCode) else { return nil }
+            let mime = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            let okType = mime.contains("audio") || mime.contains("mpeg") || mime.contains("octet-stream")
+            guard okType else { return nil }
+            // 付费曲会返回几百字节的错误占位文件
+            guard data.count > 1024 else { return nil }
+            return http.url ?? url
+        } catch {
+            return nil
+        }
     }
 
     private static func br(_ q: AudioQuality) -> Int {
