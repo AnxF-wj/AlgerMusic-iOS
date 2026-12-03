@@ -3,6 +3,8 @@ import JavaScriptCore
 
 struct LXScriptMeta {
     var sources: [String: String] = [:]
+    /// 各音源声明的可用音质，如 ["wy": ["128k","320k","flac"]]
+    var qualities: [String: [String]] = [:]
 }
 
 enum LXCallOutcome {
@@ -219,8 +221,12 @@ final class LXScriptEngine {
         var m = LXScriptMeta()
         if let sources = obj["sources"] as? [String: Any] {
             for (key, value) in sources {
-                let name = (value as? [String: Any])?["name"] as? String ?? key
+                let dict = value as? [String: Any]
+                let name = dict?["name"] as? String ?? key
                 m.sources[key] = name
+                if let qs = dict?["qualitys"] as? [Any] {
+                    m.qualities[key] = qs.compactMap { $0 as? String }
+                }
             }
         }
         meta = m
@@ -457,13 +463,48 @@ globalThis.TextEncoder.prototype.encode = function (s) { return __dv_makeBuf(__d
 globalThis.TextDecoder = function () {};
 globalThis.TextDecoder.prototype.decode = function (b) { return __dv_utf8d(__dv_toBytes(b)); };
 
-globalThis.console = {
-  log: function () { try { __dv_log(Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
-  info: function () { try { __dv_log(Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
-  warn: function () { try { __dv_log('[warn] ' + Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
-  error: function () { try { __dv_log('[error] ' + Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
-  debug: function () {}
-};
+// console 必须完整：真实音源脚本常用 group/table/time 等，缺一个就会抛异常导致解析失败
+(function () {
+  function joinArgs(args) {
+    var out = [];
+    for (var i = 0; i < args.length; i++) {
+      var v = args[i];
+      if (v === null || v === undefined) { out.push(String(v)); continue; }
+      if (typeof v === 'object') {
+        try { out.push(JSON.stringify(v)); } catch (e) { out.push('[object]'); }
+      } else { out.push(String(v)); }
+    }
+    return out.join(' ');
+  }
+  function printer(prefix) {
+    return function () {
+      try { __dv_log(prefix + joinArgs(arguments)); } catch (e) {}
+    };
+  }
+  var noop = function () {};
+  globalThis.console = {
+    log: printer(''),
+    info: printer(''),
+    debug: printer(''),
+    warn: printer('[warn] '),
+    error: printer('[error] '),
+    trace: printer('[trace] '),
+    dir: printer(''),
+    table: printer(''),
+    group: noop,
+    groupCollapsed: noop,
+    groupEnd: noop,
+    time: noop,
+    timeEnd: noop,
+    timeLog: noop,
+    count: noop,
+    countReset: noop,
+    assert: noop,
+    clear: noop,
+    profile: noop,
+    profileEnd: noop
+  };
+})();
 
 globalThis.btoa = function (s) {
   var arr = [];

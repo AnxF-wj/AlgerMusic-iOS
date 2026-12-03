@@ -229,10 +229,11 @@ final class SourceManager: ObservableObject {
             guard let engine = await engine(for: src) else { continue }
             guard engine.meta.sources.isEmpty || engine.meta.sources.keys.contains(song.source.lxKey) else { continue }
 
-            let info: [String: Any] = ["type": quality.lxKey, "musicInfo": buildMusicInfo(song: song)]
+            let wanted = Self.pickQuality(quality.lxKey, available: engine.meta.qualities[song.source.lxKey] ?? [])
+            let info: [String: Any] = ["type": wanted, "musicInfo": buildMusicInfo(song: song)]
             let result = await engine.invoke(action: "musicUrl", source: song.source.lxKey, info: info)
             guard case .success(let value) = result else { continue }
-            guard let urlString = Self.extractURL(from: value), let url = URL(string: urlString) else { continue }
+            guard let urlString = Self.extractURL(from: value), let url = Self.makeURL(urlString) else { continue }
             var headers: [String: String] = [:]
             if let dict = value as? [String: Any], let h = dict["headers"] as? [String: Any] {
                 for (k, v) in h { if let s = v as? String { headers[k] = s } }
@@ -263,8 +264,31 @@ final class SourceManager: ObservableObject {
         return nil
     }
 
-    static func extractURL(from value: Any) -> String? {
-        if let s = value as? String {
+    /// 音源返回的地址可能含空格/中文，宽容处理
+    static func makeURL(_ s: String) -> URL? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let u = URL(string: t), u.scheme != nil { return u }
+        if let enc = t.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let u = URL(string: enc), u.scheme != nil { return u }
+        return nil
+    }
+
+    /// 按音源声明的音质列表，挑一个最接近用户期望且真实可用的档位
+    static func pickQuality(_ wanted: String, available: [String]) -> String {
+        guard !available.isEmpty else { return wanted }
+        if available.contains(wanted) { return wanted }
+        let order = ["128k", "192k", "320k", "flac", "flac24bit", "hires", "atmos", "master"]
+        let wantedRank = order.firstIndex(of: wanted) ?? 2
+        let candidates = available.compactMap { q -> (String, Int)? in
+            guard let r = order.firstIndex(of: q) else { return nil }
+            return (q, r)
+        }.sorted { $0.1 < $1.1 }
+        if let lower = candidates.last(where: { $0.1 <= wantedRank }) { return lower.0 }
+        if let lowest = candidates.first { return lowest.0 }
+        return wanted
+    }
+
+    static func extractURL(from value: Any) -> String? {        if let s = value as? String {
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             return (t.hasPrefix("http://") || t.hasPrefix("https://")) ? t : nil
         }
