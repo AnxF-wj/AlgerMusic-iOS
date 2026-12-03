@@ -42,6 +42,7 @@ final class Player: ObservableObject {
     private var interruptObserver: NSObjectProtocol?
     private var loadTask: Task<Void, Never>?
     private var artworkTask: URLSessionDataTask?
+    private var statusObs: NSKeyValueObservation?
     private var lastArtworkKey: String = ""
 
     init() {
@@ -118,21 +119,21 @@ final class Player: ObservableObject {
         }
         queue = q
         index = q.firstIndex(where: { $0.id == song.id }) ?? 0
-        startCurrent()
+        startCurrent(showUI: true)
     }
 
     func playAll(_ songs: [Song], startAt: Int = 0) {
         guard !songs.isEmpty else { return }
         queue = songs
         index = max(0, min(startAt, songs.count - 1))
-        startCurrent()
+        startCurrent(showUI: true)
     }
 
     func appendToQueue(_ song: Song) {
         queue.append(song)
     }
 
-    private func startCurrent() {
+    private func startCurrent(showUI: Bool = false) {
         guard index >= 0, index < queue.count else { return }
         let song = queue[index]
         current = song
@@ -142,7 +143,7 @@ final class Player: ObservableObject {
         lyric = LyricResult()
         lyricIndex = -1
         errorText = nil
-        showPlayer = true
+        if showUI { showPlayer = true }
         loadTask?.cancel()
 
         let quality = store?.settings.quality ?? .exhigh
@@ -163,6 +164,11 @@ final class Player: ObservableObject {
     private func attach(_ res: PlaybackResolution, song: Song) {
         let asset = AVURLAsset(url: res.url, options: ["AVURLAssetHTTPHeaderFieldsKey": res.headers])
         let item = AVPlayerItem(asset: asset)
+        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            guard it.status == .failed else { return }
+            let msg = it.error?.localizedDescription ?? "未知错误"
+            Task { @MainActor in self?.handleItemFailure(message: msg) }
+        }
         av.replaceCurrentItem(with: item)
         av.defaultRate = playRate
         av.play()
@@ -179,6 +185,16 @@ final class Player: ObservableObject {
         store?.addHistory(song)
         updateNowPlaying()
         loadArtwork(for: song)
+    }
+
+    /// 音频加载失败时给出明确提示，避免一直转圈
+    private func handleItemFailure(message: String) {
+        isBuffering = false
+        isPlaying = false
+        errorText = "播放失败：\(message)"
+        if store?.settings.autoPlayNext == true, queue.count > 1 {
+            next(auto: true)
+        }
     }
 
     private func loadLyric(song: Song) {
@@ -292,9 +308,19 @@ final class Player: ObservableObject {
         } else if queue.isEmpty {
             current = nil
             index = -1
+            av.pause()
             av.replaceCurrentItem(with: nil)
+            isPlaying = false
+            isBuffering = false
+            progress = 0
+            duration = 0
+            lyric = LyricResult()
+            lyricIndex = -1
+            updateNowPlaying()
         } else {
-            index = min(index, queue.count - 1)
+            // 当前歌曲被移除：切到相邻歌曲，保持播放状态一致
+            index = min(max(index, 0), queue.count - 1)
+            startCurrent()
         }
     }
 

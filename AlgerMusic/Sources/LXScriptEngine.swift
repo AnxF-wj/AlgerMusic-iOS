@@ -457,6 +457,27 @@ globalThis.TextEncoder.prototype.encode = function (s) { return __dv_makeBuf(__d
 globalThis.TextDecoder = function () {};
 globalThis.TextDecoder.prototype.decode = function (b) { return __dv_utf8d(__dv_toBytes(b)); };
 
+globalThis.console = {
+  log: function () { try { __dv_log(Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
+  info: function () { try { __dv_log(Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
+  warn: function () { try { __dv_log('[warn] ' + Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
+  error: function () { try { __dv_log('[error] ' + Array.prototype.slice.call(arguments).join(' ')); } catch (e) {} },
+  debug: function () {}
+};
+
+globalThis.btoa = function (s) {
+  var arr = [];
+  for (var i = 0; i < String(s).length; i++) { arr.push(String(s).charCodeAt(i) & 0xff); }
+  return __dv_b64e(arr);
+};
+globalThis.atob = function (s) {
+  var bytes = __dv_b64d(String(s));
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) { out += String.fromCharCode(bytes[i]); }
+  return out;
+};
+globalThis.global = globalThis;
+
 function __dv_crypto_aes_impl(buffer, mode, key, iv, encrypt) {
   var m = String(mode || 'aes-128-cbc').toLowerCase();
   var kb = (typeof key === 'string') ? __dv_utf8e(key) : __dv_toBytes(key);
