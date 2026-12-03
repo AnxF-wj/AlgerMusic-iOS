@@ -45,7 +45,7 @@ struct NeteaseService {
         return b
     }
 
-    private static let officialHeaders: [String: String] = [
+    static let officialHeaders: [String: String] = [
         "Referer": "https://music.163.com",
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
         "Cookie": "appver=2.0.2; os=pc; channel=netease"
@@ -57,6 +57,30 @@ struct NeteaseService {
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
+    // MARK: - 歌曲映射
+
+    static func mapSong(_ value: Any?) -> Song? {
+        guard let d = jDict(value),
+              let sid = jInt(d["id"]),
+              let name = jStr(d["name"]) else { return nil }
+
+        let artistArr = jArr(d["ar"]).isEmpty ? jArr(d["artists"]) : jArr(d["ar"])
+        let artist = artistArr.compactMap { jStr(jDict($0)?["name"]) }.joined(separator: " / ")
+
+        let albumDict = jDict(d["al"]) ?? jDict(d["album"])
+        let album = jStr(albumDict?["name"]) ?? ""
+        let pic = jStr(albumDict?["picUrl"]) ?? jStr(d["picUrl"])
+        let durationMs = jDouble(d["dt"]) ?? jDouble(d["duration"]) ?? 0
+
+        return Song(songId: "\(sid)",
+                    name: name,
+                    artist: artist.isEmpty ? "未知歌手" : artist,
+                    album: album,
+                    picURL: pic,
+                    duration: durationMs > 0 ? durationMs / 1000 : 0,
+                    source: .netease)
+    }
+
     // MARK: - 搜索
 
     func search(keyword: String, limit: Int = 30, offset: Int = 0) async throws -> [Song] {
@@ -64,13 +88,15 @@ struct NeteaseService {
         if custom {
             let u = "\(base)/search?keywords=\(kw)&type=1&limit=\(limit)&offset=\(offset)"
             let resp = try await HTTPClient.shared.get(u, headers: Self.officialHeaders)
-            let arr = resp.jsonObject?.dig("result.songs")?.array ?? []
-            return arr.compactMap { Self.mapSong($0.dict) }
+            let result = jDict(jDict(resp.jsonObject)?["result"])
+            let arr = jArr(result?["songs"])
+            return arr.compactMap { Self.mapSong($0) }
         }
         let u = "https://music.163.com/api/search/get?s=\(kw)&type=1&limit=\(limit)&offset=\(offset)"
         let resp = try await HTTPClient.shared.get(u, headers: Self.officialHeaders)
-        let arr = resp.jsonObject?.dig("result.songs")?.array ?? []
-        let songs = arr.compactMap { Self.mapSong($0.dict) }
+        let result = jDict(jDict(resp.jsonObject)?["result"])
+        let arr = jArr(result?["songs"])
+        let songs = arr.compactMap { Self.mapSong($0) }
         return await enrich(songs)
     }
 
@@ -81,12 +107,16 @@ struct NeteaseService {
         let idList = "%5B" + ids.joined(separator: "%2C") + "%5D"
         let u = "https://music.163.com/api/song/detail?ids=\(idList)"
         guard let resp = try? await HTTPClient.shared.get(u, headers: Self.officialHeaders),
-              let arr = resp.jsonObject?["songs"]?.array else { return songs }
+              let root = resp.jsonObject,
+              let arr = jArrOpt(root["songs"]) else { return songs }
+
         var info: [String: (pic: String?, album: String, duration: Double)] = [:]
         for item in arr {
-            guard let d = item.dict, let sid = d["id"].int else { continue }
-            let albumDict = d["album"].dict ?? d["al"].dict
-            info["\(sid)"] = (albumDict?["picUrl"].string, albumDict?["name"].string ?? "", (d["duration"].double ?? 0) / 1000)
+            guard let d = jDict(item), let sid = jInt(d["id"]) else { continue }
+            let albumDict = jDict(d["album"]) ?? jDict(d["al"])
+            info["\(sid)"] = (jStr(albumDict?["picUrl"]),
+                              jStr(albumDict?["name"]) ?? "",
+                              (jDouble(d["duration"]) ?? 0) / 1000)
         }
         return songs.map { song in
             var s = song
@@ -99,51 +129,34 @@ struct NeteaseService {
         }
     }
 
-    static func mapSong(_ d: [String: Any]?) -> Song? {
-        guard let d, let sid = d["id"].int, let name = d["name"].string else { return nil }
-        let artistArr = d["ar"].array ?? d["artists"].array ?? []
-        let artist = artistArr.compactMap { ($0.dict)?["name"].string }.joined(separator: " / ")
-        let albumDict = d["al"].dict ?? d["album"].dict
-        let album = albumDict?["name"].string ?? ""
-        let pic = albumDict?["picUrl"].string ?? d["picUrl"].string
-        let durationMs = d["dt"].double ?? d["duration"].double ?? 0
-        return Song(songId: "\(sid)",
-                    name: name,
-                    artist: artist.isEmpty ? "未知歌手" : artist,
-                    album: album,
-                    picURL: pic,
-                    duration: durationMs > 0 ? durationMs / 1000 : 0,
-                    source: .netease)
-    }
-
     // MARK: - 推荐 / 榜单
 
     func recommendPlaylists(limit: Int = 12) async throws -> [OnlinePlaylist] {
         let path = custom ? "\(base)/personalized?limit=\(limit)"
                           : "https://music.163.com/api/personalized/playlist?limit=\(limit)"
         let resp = try await HTTPClient.shared.get(path, headers: Self.officialHeaders)
-        let arr = resp.jsonObject?["result"]?.array ?? []
+        let arr = jArr(jDict(resp.jsonObject)?["result"])
         return arr.compactMap { item in
-            guard let d = item.dict, let sid = d["id"].int else { return nil }
+            guard let d = jDict(item), let sid = jInt(d["id"]) else { return nil }
             return OnlinePlaylist(id: "\(sid)",
-                                  name: d["name"].string ?? "未命名歌单",
-                                  coverURL: d["picUrl"].string ?? d["coverImgUrl"].string,
-                                  trackCount: d["trackCount"].int ?? 0,
-                                  playCount: d["playCount"].int ?? 0)
+                                  name: jStr(d["name"]) ?? "未命名歌单",
+                                  coverURL: jStr(d["picUrl"]) ?? jStr(d["coverImgUrl"]),
+                                  trackCount: jInt(d["trackCount"]) ?? 0,
+                                  playCount: jInt(d["playCount"]) ?? 0)
         }
     }
 
     func toplists() async throws -> [OnlinePlaylist] {
         let path = custom ? "\(base)/toplist" : "https://music.163.com/api/toplist"
         let resp = try await HTTPClient.shared.get(path, headers: Self.officialHeaders)
-        let arr = resp.jsonObject?["list"]?.array ?? []
+        let arr = jArr(jDict(resp.jsonObject)?["list"])
         return arr.compactMap { item in
-            guard let d = item.dict, let sid = d["id"].int, let name = d["name"].string else { return nil }
+            guard let d = jDict(item), let sid = jInt(d["id"]), let name = jStr(d["name"]) else { return nil }
             return OnlinePlaylist(id: "\(sid)",
                                   name: name,
-                                  coverURL: d["coverImgUrl"].string ?? d["coverImageUrl"].string,
-                                  trackCount: d["trackCount"].int ?? 0,
-                                  playCount: d["playCount"].int ?? 0)
+                                  coverURL: jStr(d["coverImgUrl"]) ?? jStr(d["coverImageUrl"]),
+                                  trackCount: jInt(d["trackCount"]) ?? 0,
+                                  playCount: jInt(d["playCount"]) ?? 0)
         }
     }
 
@@ -151,12 +164,12 @@ struct NeteaseService {
         let path = custom ? "\(base)/personalized/newsong?limit=\(limit)"
                           : "https://music.163.com/api/personalized/newsong?limit=\(limit)"
         let resp = try await HTTPClient.shared.get(path, headers: Self.officialHeaders)
-        let arr = resp.jsonObject?["result"]?.array ?? []
+        let arr = jArr(jDict(resp.jsonObject)?["result"])
         return arr.compactMap { item in
-            guard let d = item.dict else { return nil }
-            if let s = d["song"].dict, let song = Self.mapSong(s) {
+            guard let d = jDict(item) else { return nil }
+            if let inner = d["song"], let song = Self.mapSong(inner) {
                 var copy = song
-                if copy.picURL == nil { copy.picURL = d["picUrl"].string }
+                if copy.picURL == nil { copy.picURL = jStr(d["picUrl"]) }
                 return copy
             }
             return Self.mapSong(d)
@@ -169,18 +182,19 @@ struct NeteaseService {
         if custom {
             let u = "\(base)/playlist/detail?id=\(id)"
             let resp = try await HTTPClient.shared.get(u, headers: Self.officialHeaders)
-            let p = resp.jsonObject?["playlist"]?.dict
+            let p = jDict(jDict(resp.jsonObject)?["playlist"])
             let info = OnlinePlaylist(id: id,
-                                      name: p?["name"].string ?? "歌单",
-                                      coverURL: p?["coverImgUrl"].string,
-                                      trackCount: p?["trackCount"].int ?? 0,
-                                      playCount: p?["playCount"].int ?? 0)
-            var songs = (p?["tracks"]?.array ?? []).compactMap { Self.mapSong($0.dict) }
+                                      name: jStr(p?["name"]) ?? "歌单",
+                                      coverURL: jStr(p?["coverImgUrl"]),
+                                      trackCount: jInt(p?["trackCount"]) ?? 0,
+                                      playCount: jInt(p?["playCount"]) ?? 0)
+            var songs = jArr(p?["tracks"]).compactMap { Self.mapSong($0) }
             if songs.count < min(info.trackCount, limit) {
                 let u2 = "\(base)/playlist/track/all?id=\(id)&limit=\(limit)&offset=\(songs.count)"
                 if let resp2 = try? await HTTPClient.shared.get(u2, headers: Self.officialHeaders),
-                   let arr = resp2.jsonObject?["songs"]?.array, !arr.isEmpty {
-                    let more = arr.compactMap { Self.mapSong($0.dict) }
+                   let root2 = resp2.jsonObject,
+                   let arr = jArrOpt(root2["songs"]), !arr.isEmpty {
+                    let more = arr.compactMap { Self.mapSong($0) }
                     var seen = Set(songs.map { $0.id })
                     for s in more where !seen.contains(s.id) {
                         songs.append(s)
@@ -193,13 +207,13 @@ struct NeteaseService {
 
         let u = "https://music.163.com/api/v6/playlist/detail?id=\(id)&n=\(limit)"
         let resp = try await HTTPClient.shared.get(u, headers: Self.officialHeaders)
-        let p = resp.jsonObject?["playlist"]?.dict
+        let p = jDict(jDict(resp.jsonObject)?["playlist"])
         let info = OnlinePlaylist(id: id,
-                                  name: p?["name"].string ?? "歌单",
-                                  coverURL: p?["coverImgUrl"].string,
-                                  trackCount: p?["trackCount"].int ?? 0,
-                                  playCount: p?["playCount"].int ?? 0)
-        let songs = (p?["tracks"]?.array ?? []).compactMap { Self.mapSong($0.dict) }
+                                  name: jStr(p?["name"]) ?? "歌单",
+                                  coverURL: jStr(p?["coverImgUrl"]),
+                                  trackCount: jInt(p?["trackCount"]) ?? 0,
+                                  playCount: jInt(p?["playCount"]) ?? 0)
+        let songs = jArr(p?["tracks"]).compactMap { Self.mapSong($0) }
         return (info, songs.map { s -> Song in
             var m = s
             if m.picURL == nil { m.picURL = info.coverURL }
@@ -213,8 +227,9 @@ struct NeteaseService {
         let path = custom ? "\(base)/lyric?id=\(id)"
                           : "https://music.163.com/api/song/lyric?id=\(id)&lv=-1&kv=-1&tv=-1"
         let resp = try await HTTPClient.shared.get(path, headers: Self.officialHeaders)
-        let lrc = resp.jsonObject?.dig("lrc.lyric")?.string ?? ""
-        let tr = resp.jsonObject?.dig("tlyric.lyric")?.string
+        guard let root = resp.jsonObject else { return ("", nil) }
+        let lrc = jStr(root.dig("lrc.lyric")) ?? ""
+        let tr = jStr(root.dig("tlyric.lyric"))
         return (lrc, (tr?.isEmpty ?? true) ? nil : tr)
     }
 
@@ -224,10 +239,10 @@ struct NeteaseService {
         if custom {
             let u = "\(base)/song/url/v1?id=\(id)&level=\(quality.rawValue)"
             let resp = try await HTTPClient.shared.get(u, headers: Self.officialHeaders)
-            if let urlStr = Self.firstURL(resp.jsonObject), let u2 = URL(string: urlStr) { return u2 }
+            if let s = Self.firstURL(resp.jsonObject), let real = URL(string: s) { return real }
             let u2 = "\(base)/song/url?id=\(id)&br=\(Self.br(quality))"
             let resp2 = try await HTTPClient.shared.get(u2, headers: Self.officialHeaders)
-            if let s = Self.firstURL(resp2.jsonObject), let u3 = URL(string: s) { return u3 }
+            if let s = Self.firstURL(resp2.jsonObject), let real = URL(string: s) { return real }
             return nil
         }
 
@@ -238,7 +253,7 @@ struct NeteaseService {
                                             "encodeType": "aac",
                                             "csrf_token": ""
                                         ])
-        if let urlStr = Self.firstURL(json), !urlStr.isEmpty, let u = URL(string: urlStr) { return u }
+        if let s = Self.firstURL(json), !s.isEmpty, let real = URL(string: s) { return real }
         return nil
     }
 
@@ -252,8 +267,11 @@ struct NeteaseService {
     }
 
     private static func firstURL(_ json: [String: Any]?) -> String? {
-        guard let arr = json?["data"]?.array, let first = arr.first?.dict else { return nil }
-        if let u = first["url"].string, !u.isEmpty { return u }
+        guard let root = json else { return nil }
+        let arr = jArr(root["data"])
+        guard let first = arr.first else { return nil }
+        let u = jStr(jDict(first)?["url"])
+        if let u, !u.isEmpty { return u }
         return nil
     }
 }

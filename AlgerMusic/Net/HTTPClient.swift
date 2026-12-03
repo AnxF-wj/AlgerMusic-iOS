@@ -118,45 +118,48 @@ extension Dictionary where Key == String, Value == Any {
     }
 }
 
-extension Optional where Wrapped == Any {
-    var dict: [String: Any]? {
-        guard let v = self else { return nil }
-        return v as? [String: Any]
-    }
+func jDict(_ value: Any?) -> [String: Any]? {
+    guard let v = value else { return nil }
+    return v as? [String: Any]
+}
 
-    var array: [Any]? {
-        guard let v = self else { return nil }
-        return v as? [Any]
-    }
+func jArr(_ value: Any?) -> [Any] {
+    guard let v = value else { return [] }
+    return (v as? [Any]) ?? []
+}
 
-    var string: String? {
-        guard let v = self else { return nil }
-        if let s = v as? String { return s }
-        if let n = v as? NSNumber { return n.stringValue }
-        return nil
-    }
+func jArrOpt(_ value: Any?) -> [Any]? {
+    guard let v = value else { return nil }
+    return v as? [Any]
+}
 
-    var int: Int? {
-        guard let v = self else { return nil }
-        if let i = v as? Int { return i }
-        if let n = v as? NSNumber { return n.intValue }
-        if let s = v as? String { return Int(s) }
-        if let d = v as? Double { return Int(d) }
-        return nil
-    }
+func jStr(_ value: Any?) -> String? {
+    guard let v = value else { return nil }
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    return nil
+}
 
-    var double: Double? {
-        guard let v = self else { return nil }
-        if let d = v as? Double { return d }
-        if let n = v as? NSNumber { return n.doubleValue }
-        if let s = v as? String { return Double(s) }
-        return nil
-    }
+func jInt(_ value: Any?) -> Int? {
+    guard let v = value else { return nil }
+    if let i = v as? Int { return i }
+    if let n = v as? NSNumber { return n.intValue }
+    if let s = v as? String { return Int(s) }
+    if let d = v as? Double { return Int(d) }
+    return nil
+}
 
-    var bool: Bool? {
-        guard let v = self else { return nil }
-        if let b = v as? Bool { return b }
-        if let n = v as? NSNumber { return n.boolValue }
-        return nil
-    }
+func jDouble(_ value: Any?) -> Double? {
+    guard let v = value else { return nil }
+    if let d = v as? Double { return d }
+    if let n = v as? NSNumber { return n.doubleValue }
+    if let s = v as? String { return Double(s) }
+    return nil
+}
+
+func jBool(_ value: Any?) -> Bool? {
+    guard let v = value else { return nil }
+    if let b = v as? Bool { return b }
+    if let n = v as? NSNumber { return n.boolValue }
+    return nil
 }

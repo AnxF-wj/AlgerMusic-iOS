@@ -5,13 +5,18 @@ struct LXScriptMeta {
     var sources: [String: String] = [:]
 }
 
+enum LXCallOutcome {
+    case success(Any)
+    case failure(String)
+}
+
 /// 在 JavaScriptCore 沙箱中运行 lx-music 风格的自定义音源脚本。
 /// 已实现 lx 协议：on / send / request / utils.crypto / utils.buffer / utils.zlib
 final class LXScriptEngine {
 
     private let queue = DispatchQueue(label: "fun.alger.lxengine", qos: .userInitiated)
     private var context: JSContext?
-    private var pending: [Int: (Result<Any, String>) -> Void] = [:]
+    private var pending: [Int: (LXCallOutcome) -> Void] = [:]
     private var nextId = 1
     private(set) var meta = LXScriptMeta()
     private(set) var started = false
@@ -70,8 +75,8 @@ final class LXScriptEngine {
 
     // MARK: - 调用
 
-    func invoke(action: String, source: String, info: [String: Any], timeout: TimeInterval = 25) async -> Result<Any, String> {
-        await withCheckedContinuation { (cont: CheckedContinuation<Result<Any, String>, Never>) in
+    func invoke(action: String, source: String, info: [String: Any], timeout: TimeInterval = 25) async -> LXCallOutcome {
+        await withCheckedContinuation { (cont: CheckedContinuation<LXCallOutcome, Never>) in
             queue.async {
                 guard let ctx = self.context else {
                     cont.resume(returning: .failure("引擎未初始化"))

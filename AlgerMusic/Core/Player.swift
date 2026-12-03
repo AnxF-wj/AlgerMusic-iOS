@@ -73,12 +73,6 @@ final class Player: ObservableObject {
         }
     }
 
-    deinit {
-        if let t = timeObserver { av.removeTimeObserver(t) }
-        if let e = endObserver { NotificationCenter.default.removeObserver(e) }
-        if let i = interruptObserver { NotificationCenter.default.removeObserver(i) }
-    }
-
     // MARK: - 音频会话
 
     private func configureAudioSession() {

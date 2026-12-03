@@ -18,13 +18,9 @@ final class MusicLibrary: ObservableObject {
         errorText = nil
         let svc = NeteaseService(apiBase: apiBase)
 
-        async let rec = try? svc.recommendPlaylists(limit: 12)
-        async let top = try? svc.toplists()
-        async let new = try? svc.newSongs(limit: 10)
-
-        let r = await rec
-        let t = await top
-        let n = await new
+        let r = try? await svc.recommendPlaylists(limit: 12)
+        let t = try? await svc.toplists()
+        let n = try? await svc.newSongs(limit: 10)
 
         if let r { recommendPlaylists = r }
         if let t {
