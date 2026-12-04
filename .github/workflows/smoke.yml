@@ -87,3 +87,5 @@ print(best)
             diag-report.txt
             sim.log
           retention-days: 7
+
+# smoke test trigger v2

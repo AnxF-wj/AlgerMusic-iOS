@@ -9,6 +9,7 @@ struct SourcesView: View {
     @State private var showFile = false
     @State private var toast: String?
     @State private var busyId: String?
+    @State private var updatingId: String?
 
     var body: some View {
         ZStack {
@@ -52,6 +53,11 @@ struct SourcesView: View {
                     Button { showPaste = true } label: { Label("粘贴脚本代码", systemImage: "doc.on.clipboard") }
                     Button { showURL = true } label: { Label("从链接导入", systemImage: "link") }
                     Button { showFile = true } label: { Label("从文件导入", systemImage: "folder") }
+                    if sources.sources.contains(where: { $0.isRemote }) {
+                        Divider()
+                        Button { runUpdateAll() } label: { Label("更新全部在线音源", systemImage: "arrow.triangle.2.circlepath") }
+                            .disabled(updatingId != nil)
+                    }
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -144,6 +150,14 @@ struct SourcesView: View {
                         if !source.supportedSources.isEmpty {
                             Text(source.supportedSources.joined(separator: "/"))
                         }
+                        if source.isRemote {
+                            Text("在线")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(Theme.accent)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Theme.accent.opacity(0.16)))
+                        }
                     }
                     .font(.system(size: 10.5))
                     .foregroundColor(Theme.faint)
@@ -156,6 +170,12 @@ struct SourcesView: View {
                 ))
                 .labelsHidden()
                 .tint(Theme.accent)
+            }
+
+            if source.isRemote, !source.updatedText.isEmpty {
+                Text("更新于 \(source.updatedText)")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Theme.faint.opacity(0.9))
             }
 
             if !source.desc.isEmpty {
@@ -180,6 +200,24 @@ struct SourcesView: View {
                     .foregroundColor(Theme.sub)
                 }
                 .buttonStyle(.plain)
+
+                if source.isRemote {
+                    Button {
+                        runUpdate(source)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if updatingId == source.id {
+                                ProgressView().tint(Theme.faint).scaleEffect(0.6).frame(width: 12, height: 12)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold))
+                            }
+                            Text("更新").font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundColor(Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(updatingId != nil)
+                }
 
                 Button {
                     UIPasteboard.general.string = source.script
@@ -217,6 +255,36 @@ struct SourcesView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(source.enabled ? Theme.accent.opacity(0.28) : Color.white.opacity(0.05), lineWidth: 1)
         )
+    }
+
+    private func runUpdate(_ source: LXSource) {
+        guard updatingId == nil else { return }
+        updatingId = source.id
+        Task {
+            do {
+                let r = await sources.update(source.id)
+                updatingId = nil
+                let v = r.source.version.isEmpty ? "" : "（v\(r.source.version)）"
+                showToast(r.changed ? "已更新\(v)" : "已是最新版本\(v)")
+            } catch {
+                updatingId = nil
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    private func runUpdateAll() {
+        guard updatingId == nil else { return }
+        updatingId = "__all__"
+        Task {
+            let r = await sources.updateAll()
+            updatingId = nil
+            if r.failed == 0 {
+                showToast(r.updated == 0 ? "全部已是最新" : "已更新 \(r.updated) 个音源")
+            } else {
+                showToast("更新完成：\(r.updated) 个成功，\(r.failed) 个失败")
+            }
+        }
     }
 
     private func runTest(_ source: LXSource) {

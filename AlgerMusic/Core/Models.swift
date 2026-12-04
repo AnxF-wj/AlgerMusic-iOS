@@ -145,6 +145,10 @@ struct LXSource: Identifiable, Codable, Hashable {
     var enabled: Bool
     var addedAt: Double
     var supportedSources: [String]
+    /// 通过在线链接导入时记录来源，用于「更新」重新拉取
+    var remoteURL: String?
+    /// 最近一次更新（或导入）的时间戳
+    var updatedAt: Double?
 
     init(id: String = UUID().uuidString,
          name: String,
@@ -154,7 +158,9 @@ struct LXSource: Identifiable, Codable, Hashable {
          script: String,
          enabled: Bool = true,
          addedAt: Double = Date().timeIntervalSince1970,
-         supportedSources: [String] = []) {
+         supportedSources: [String] = [],
+         remoteURL: String? = nil,
+         updatedAt: Double? = nil) {
         self.id = id
         self.name = name
         self.author = author
@@ -164,6 +170,18 @@ struct LXSource: Identifiable, Codable, Hashable {
         self.enabled = enabled
         self.addedAt = addedAt
         self.supportedSources = supportedSources
+        self.remoteURL = remoteURL
+        self.updatedAt = updatedAt
+    }
+
+    var isRemote: Bool { !(remoteURL ?? "").isEmpty }
+
+    var updatedText: String {
+        let t = updatedAt ?? addedAt
+        guard t > 0 else { return "" }
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: t))
     }
 }
 

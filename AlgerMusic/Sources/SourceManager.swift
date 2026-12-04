@@ -100,7 +100,7 @@ final class SourceManager: ObservableObject {
     }
 
     @discardableResult
-    func importScript(_ raw: String, preferredName: String? = nil) async throws -> LXSource {
+    func importScript(_ raw: String, preferredName: String? = nil, remoteURL: String? = nil) async throws -> LXSource {
         let text = raw
             .replacingOccurrences(of: "\u{FEFF}", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,6 +122,7 @@ final class SourceManager: ObservableObject {
 
         if let existing = sources.firstIndex(where: { $0.name == displayName && $0.script == text }) {
             sources[existing].addedAt = Date().timeIntervalSince1970
+            if let remoteURL { sources[existing].remoteURL = remoteURL }
             save()
             return sources[existing]
         }
@@ -132,7 +133,9 @@ final class SourceManager: ObservableObject {
                               desc: meta.desc ?? (keys.isEmpty ? "" : "支持：" + keys.joined(separator: "/")),
                               script: text,
                               enabled: true,
-                              supportedSources: keys)
+                              supportedSources: keys,
+                              remoteURL: remoteURL,
+                              updatedAt: Date().timeIntervalSince1970)
         sources.insert(source, at: 0)
         save()
         try? text.write(to: dirURL.appendingPathComponent("\(source.id).js"), atomically: true, encoding: .utf8)
@@ -163,7 +166,7 @@ final class SourceManager: ObservableObject {
             suggested = host.replacingOccurrences(of: "www.", with: "")
         }
         let meta = Self.parseMeta(text)
-        return try await importScript(text, preferredName: meta.name ?? suggested)
+        return try await importScript(text, preferredName: meta.name ?? suggested, remoteURL: s)
     }
 
     @discardableResult
@@ -173,6 +176,79 @@ final class SourceManager: ObservableObject {
         let data = try Data(contentsOf: url)
         guard let text = String(data: data, encoding: .utf8) else { throw SourceError.encoding }
         return text
+    }
+
+    // MARK: - 更新（在线链接导入的音源）
+
+    /// 从来源链接重新拉取脚本并热替换，失败时保留旧脚本不动
+    func update(_ id: String) async throws -> (source: LXSource, changed: Bool) {
+        guard let idx = sources.firstIndex(where: { $0.id == id }) else { throw SourceError.empty }
+        let old = sources[idx]
+        guard let remote = old.remoteURL, !remote.isEmpty else { throw SourceError.noRemote }
+
+        importing = true
+        defer { importing = false }
+
+        var urlString = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !urlString.lowercased().hasPrefix("http") { urlString = "https://" + urlString }
+        guard let url = URL(string: urlString) else { throw SourceError.invalidURL }
+
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        // 绕过中间缓存，确保拿到最新脚本
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            throw SourceError.http(http.statusCode)
+        }
+        guard let text = String(data: data, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SourceError.empty
+        }
+        let clean = text.replacingOccurrences(of: "\u{FEFF}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.looksLikeLXScript(clean) else { throw SourceError.notLXScript }
+
+        // 新脚本必须能在沙箱里跑起来才替换
+        let probe = LXScriptEngine(script: clean, name: old.name)
+        if let err = await probe.start() {
+            probe.stop()
+            throw SourceError.runtime(err)
+        }
+        let keys = Array(probe.meta.sources.keys).sorted()
+        probe.stop()
+
+        let changed = clean != old.script
+        let meta = Self.parseMeta(clean)
+        sources[idx].script = clean
+        sources[idx].version = meta.version ?? old.version
+        sources[idx].author = meta.author ?? old.author
+        sources[idx].desc = meta.desc ?? old.desc
+        sources[idx].supportedSources = keys
+        sources[idx].updatedAt = Date().timeIntervalSince1970
+        engines[idx]?.stop()
+        engines[id] = nil
+        save()
+        try? clean.write(to: dirURL.appendingPathComponent("\(id).js"), atomically: true, encoding: .utf8)
+        return (sources[idx], changed)
+    }
+
+    /// 批量更新所有在线音源
+    func updateAll() async -> (updated: Int, failed: Int) {
+        var ok = 0
+        var bad = 0
+        for src in sources where src.isRemote {
+            do {
+                let r = try await update(src.id)
+                if r.changed { ok += 1 }
+            } catch {
+                bad += 1
+            }
+        }
+        return (ok, bad)
     }
 
     // MARK: - 引擎
@@ -329,6 +405,7 @@ enum SourceError: LocalizedError {
     case encoding
     case http(Int)
     case runtime(String)
+    case noRemote
 
     var errorDescription: String? {
         switch self {
@@ -338,6 +415,7 @@ enum SourceError: LocalizedError {
         case .encoding: return "文件不是 UTF-8 文本"
         case .http(let code): return "下载失败（HTTP \(code)）"
         case .runtime(let msg): return "脚本运行失败：\(msg)"
+        case .noRemote: return "该音源不是通过链接导入，无法在线更新"
         }
     }
 }
