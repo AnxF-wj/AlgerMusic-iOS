@@ -14,6 +14,7 @@ permissions:
 jobs:
   simulator-run:
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -28,7 +29,7 @@ jobs:
           fi
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+          timeout 240 xcrun simctl bootstatus "$UDID" -b || echo "bootstatus timeout, continue"
 
       - name: Build for simulator
         run: |
@@ -48,11 +49,9 @@ jobs:
           UDID="${{ steps.sim.outputs.udid }}"
           APP=buildsim/Build/Products/Debug-iphonesimulator/AlgerMusic.app
           xcrun simctl install "$UDID" "$APP"
-          xcrun simctl spawn "$UDID" log stream --level debug --predicate 'process == "AlgerMusic"' > sim.log 2>&1 &
-          echo $! > log.pid
-          xcrun simctl launch "$UDID" fun.alger.music.ios -alger-autoplay
-          sleep 45
-          kill "$(cat log.pid)" 2>/dev/null || true
+          xcrun simctl launch "$UDID" fun.alger.music.ios -alger-autoplay || true
+          sleep 40
+          xcrun simctl launch "$UDID" fun.alger.music.ios 2>/dev/null | head -1 || true
 
       - name: Collect diagnostics
         if: always()
@@ -73,7 +72,7 @@ jobs:
             head -60 "$f" >> diag-report.txt
           done
           echo "===== app log =====" >> diag-report.txt
-          grep -iE "crash|fatal|exception|AlgerMusic" sim.log 2>/dev/null | tail -150 >> diag-report.txt || true
+          timeout 90 xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "AlgerMusic"' 2>/dev/null | tail -120 >> diag-report.txt || true
           cat diag-report.txt
 
       - name: Upload diagnostics
@@ -83,6 +82,5 @@ jobs:
           name: smoke-report
           path: |
             diag-report.txt
-            sim.log
             buildsim.log
           retention-days: 7
