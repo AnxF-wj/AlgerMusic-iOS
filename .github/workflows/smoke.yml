@@ -1,0 +1,89 @@
+name: Smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'AlgerMusic/**'
+      - '.github/workflows/smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-run:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+import json,sys
+d=json.load(sys.stdin)['devices']
+best=''
+for rt,devs in sorted(d.items()):
+    if 'iOS' not in rt: continue
+    for dev in devs:
+        if dev.get('isAvailable') and 'iPhone' in dev['name']:
+            best=dev['udid']; break
+    if best: break
+print(best)
+")
+          if [ -z "$UDID" ]; then echo "no simulator"; xcrun simctl list devices available; exit 1; fi
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project AlgerMusic.xcodeproj -scheme AlgerMusic \
+            -configuration Debug -sdk iphonesimulator \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath buildsim \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -30
+
+      - name: Install and launch with autoplay
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          APP=buildsim/Build/Products/Debug-iphonesimulator/AlgerMusic.app
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl spawn "$UDID" log stream --level debug --predicate 'process == "AlgerMusic"' > sim.log 2>&1 &
+          echo $! > log.pid
+          xcrun simctl launch "$UDID" fun.alger.music.ios -alger-autoplay
+          sleep 45
+          kill "$(cat log.pid)" 2>/dev/null || true
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          DATA=$(xcrun simctl get_app_container "$UDID" fun.alger.music.ios data 2>/dev/null || true)
+          echo "container=$DATA"
+          {
+            echo "===== diag.log ====="
+            cat "$DATA/Documents/diag.log" 2>/dev/null || echo "(no diag.log)"
+            echo
+            echo "===== Documents listing ====="
+            ls -la "$DATA/Documents" 2>/dev/null || true
+          } | tee diag-report.txt
+          echo "===== crash reports =====" | tee -a diag-report.txt
+          find ~/Library/Logs/DiagnosticReports -iname "*AlgerMusic*" -newermt '-15 minutes' 2>/dev/null | head -5 | while read -r f; do
+            echo "--- $f" | tee -a diag-report.txt
+            head -60 "$f" | tee -a diag-report.txt
+          done
+          echo "===== app log (tail 120) =====" | tee -a diag-report.txt
+          grep -iE "crash|fatal|exception|error|AlgerMusic" sim.log 2>/dev/null | tail -120 | tee -a diag-report.txt || true
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-report
+          path: |
+            diag-report.txt
+            sim.log
+          retention-days: 7

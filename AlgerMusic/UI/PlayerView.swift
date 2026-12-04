@@ -244,7 +244,7 @@ struct PlayerView: View {
             Slider(value: Binding(
                 get: { isDragging ? dragValue : player.progress },
                 set: { dragValue = $0 }
-            ), in: 0...max(player.duration, 1), onEditingChanged: { editing in
+            ), in: 0...sliderUpperBound, onEditingChanged: { editing in
                 if editing {
                     isDragging = true
                     dragValue = player.progress
@@ -265,6 +265,13 @@ struct PlayerView: View {
             .padding(.horizontal, 4)
         }
         .padding(.top, 10)
+    }
+
+    /// duration 可能为 0 或非法，ClosedRange 上界必须是有限正数，否则会直接崩溃
+    private var sliderUpperBound: Double {
+        let d = player.duration
+        guard d.isFinite, d > 1 else { return 1 }
+        return d
     }
 
     private func timeText(_ t: Double) -> String {

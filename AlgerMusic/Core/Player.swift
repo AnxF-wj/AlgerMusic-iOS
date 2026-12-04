@@ -143,6 +143,9 @@ final class Player: ObservableObject {
         lyric = LyricResult()
         lyricIndex = -1
         errorText = nil
+        #if DEBUG
+        Diag.mark("PLAY.START", "\(song.name) / \(song.songId)")
+        #endif
         if showUI { showPlayer = true }
         loadTask?.cancel()
 
@@ -155,13 +158,22 @@ final class Player: ObservableObject {
                 self.isBuffering = false
                 self.isPlaying = false
                 self.errorText = "未能获取播放地址，请在「设置 → 音源管理」中导入可用的 JS 音源"
+                #if DEBUG
+                Diag.mark("PLAY.NO_URL", song.name)
+                #endif
                 return
             }
+            #if DEBUG
+            Diag.mark("PLAY.RESOLVED", res.url.absoluteString)
+            #endif
             self.attach(res, song: song)
         }
     }
 
     private func attach(_ res: PlaybackResolution, song: Song) {
+        #if DEBUG
+        Diag.mark("PLAY.ATTACH", res.url.absoluteString)
+        #endif
         let asset = AVURLAsset(url: res.url, options: ["AVURLAssetHTTPHeaderFieldsKey": res.headers])
         let item = AVPlayerItem(asset: asset)
         statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
@@ -189,6 +201,9 @@ final class Player: ObservableObject {
 
     /// 音频加载失败时给出明确提示，避免一直转圈
     private func handleItemFailure(message: String) {
+        #if DEBUG
+        Diag.mark("PLAY.ITEM_FAILED", message)
+        #endif
         isBuffering = false
         isPlaying = false
         errorText = "播放失败：\(message)"
@@ -335,8 +350,8 @@ final class Player: ObservableObject {
             MPMediaItemPropertyTitle: song.name,
             MPMediaItemPropertyArtist: song.artist,
             MPMediaItemPropertyAlbumTitle: song.album,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: progress,
-            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: progress.isFinite ? max(0, progress) : 0,
+            MPMediaItemPropertyPlaybackDuration: duration.isFinite ? max(0, duration) : 0,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
         ]
         if let existing = MPNowPlayingInfoCenter.default().nowPlayingInfo,
@@ -354,7 +369,9 @@ final class Player: ObservableObject {
             guard let data, let image = UIImage(data: data) else { return }
             DispatchQueue.main.async {
                 guard let self, self.current?.id == song.id else { return }
-                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                let sz = image.size
+                guard sz.width > 1, sz.height > 1 else { return }
+                let art = MPMediaItemArtwork(boundsSize: sz) { _ in image }
                 var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
                 info[MPMediaItemPropertyArtwork] = art
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = info

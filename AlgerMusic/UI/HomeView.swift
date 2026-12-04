@@ -42,8 +42,30 @@ struct HomeView: View {
         }
         .task {
             await library.refresh(apiBase: store.settings.apiBase)
+            #if DEBUG
+            await smokeAutoplayIfNeeded()
+            #endif
         }
     }
+
+    #if DEBUG
+    /// CI 冒烟测试用：带 -alger-autoplay 启动时自动播一首，验证播放链路不崩
+    private func smokeAutoplayIfNeeded() async {
+        guard ProcessInfo.processInfo.arguments.contains("-alger-autoplay") else { return }
+        #if DEBUG
+        Diag.mark("SMOKE.WAIT", "newSongs=\(library.newSongs.count)")
+        #endif
+        for _ in 0..<30 {
+            if let s = library.newSongs.first {
+                Diag.mark("SMOKE.PLAY_TAP", s.name)
+                player.play(s, queue: library.newSongs)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        Diag.mark("SMOKE.NO_SONG")
+    }
+    #endif
 
     // MARK: - 头部
 

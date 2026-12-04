@@ -9,6 +9,12 @@ struct AlgerMusicApp: App {
 
     private let resolver = PlaybackResolver()
 
+    init() {
+        #if DEBUG
+        Diag.install()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
