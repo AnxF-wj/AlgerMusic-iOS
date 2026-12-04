@@ -50,6 +50,7 @@ struct HomeView: View {
 
     #if DEBUG
     /// CI 冒烟测试用：带 -alger-autoplay 启动时自动播一首，验证播放链路不崩
+    @MainActor
     private func smokeAutoplayIfNeeded() async {
         guard ProcessInfo.processInfo.arguments.contains("-alger-autoplay") else { return }
         #if DEBUG

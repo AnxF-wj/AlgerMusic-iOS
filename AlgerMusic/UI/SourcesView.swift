@@ -260,7 +260,7 @@ struct SourcesView: View {
     private func runUpdate(_ source: LXSource) {
         guard updatingId == nil else { return }
         updatingId = source.id
-        Task {
+        Task { @MainActor in
             do {
                 let r = try await sources.update(source.id)
                 updatingId = nil
@@ -276,7 +276,7 @@ struct SourcesView: View {
     private func runUpdateAll() {
         guard updatingId == nil else { return }
         updatingId = "__all__"
-        Task {
+        Task { @MainActor in
             let r = await sources.updateAll()
             updatingId = nil
             if r.failed == 0 {
@@ -289,7 +289,7 @@ struct SourcesView: View {
 
     private func runTest(_ source: LXSource) {
         busyId = source.id
-        Task {
+        Task { @MainActor in
             let msg = await sources.test(source)
             busyId = nil
             showToast(msg)
@@ -310,7 +310,7 @@ struct SourcesView: View {
             do {
                 let text = try sources.importFromFile(url: url)
                 let name = url.deletingPathExtension().lastPathComponent
-                Task {
+                Task { @MainActor in
                     do {
                         let src = try await sources.importScript(text, preferredName: name)
                         showToast("已导入：\(src.name)")
@@ -419,7 +419,7 @@ struct PasteSourceSheet: View {
     private func submit() {
         working = true
         error = nil
-        Task {
+        Task { @MainActor in
             do {
                 _ = try await sources.importScript(code, preferredName: name)
                 working = false
@@ -499,7 +499,7 @@ struct URLSourceSheet: View {
     private func submit() {
         working = true
         error = nil
-        Task {
+        Task { @MainActor in
             do {
                 _ = try await sources.importFromURL(url)
                 working = false
