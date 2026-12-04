@@ -71,7 +71,12 @@ final class PlaybackResolver: PlaybackResolving {
         }
 
         let svc = NeteaseService(apiBase: store?.settings.apiBase ?? "")
-        let qualities: [AudioQuality] = [quality, .exhigh, .higher, .standard]
+        // 官方接口的 weapi 已被封，重复试多个音质只是白费时间；自建 API 才逐档降级
+        let custom = !(store?.settings.apiBase ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var qualities: [AudioQuality] = [quality]
+        if custom {
+            qualities += [.exhigh, .higher, .standard].filter { $0 != quality }
+        }
         for q in qualities {
             do {
                 if let url = try await svc.songURL(id: song.songId, quality: q) {

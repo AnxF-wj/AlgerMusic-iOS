@@ -118,10 +118,12 @@ enum CryptoBox {
     }
 
     private static func asn1Integer(_ d: Data) -> Data {
-        var v = d
-        while v.count > 1 && v[v.startIndex] == 0 { v.removeFirst() }
-        if let f = v.first, f & 0x80 != 0 { v.insert(0, at: 0) }
-        return Data([0x02]) + asn1Length(v.count) + v
+        // 注意：不要用 Data.insert/removeFirst 原地改写。
+        // Foundation 的 Data.InlineSlice 在极小 Data 上做 replaceSubrange 会 brk 崩溃（已实测）。
+        var bytes = Array(d)
+        while bytes.count > 1 && bytes[0] == 0 { bytes.removeFirst() }
+        if let f = bytes.first, f & 0x80 != 0 { bytes.insert(0, at: 0) }
+        return Data([0x02]) + asn1Length(bytes.count) + Data(bytes)
     }
 
     private static func asn1Sequence(_ items: [Data]) -> Data {
