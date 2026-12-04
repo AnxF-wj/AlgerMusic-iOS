@@ -229,7 +229,7 @@ final class SourceManager: ObservableObject {
         sources[idx].desc = meta.desc ?? old.desc
         sources[idx].supportedSources = keys
         sources[idx].updatedAt = Date().timeIntervalSince1970
-        engines[idx]?.stop()
+        engines[id]?.stop()
         engines[id] = nil
         save()
         try? clean.write(to: dirURL.appendingPathComponent("\(id).js"), atomically: true, encoding: .utf8)

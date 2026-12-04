@@ -262,7 +262,7 @@ struct SourcesView: View {
         updatingId = source.id
         Task {
             do {
-                let r = await sources.update(source.id)
+                let r = try await sources.update(source.id)
                 updatingId = nil
                 let v = r.source.version.isEmpty ? "" : "（v\(r.source.version)）"
                 showToast(r.changed ? "已更新\(v)" : "已是最新版本\(v)")
