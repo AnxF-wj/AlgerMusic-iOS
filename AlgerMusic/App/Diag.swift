@@ -31,14 +31,17 @@ enum Diag {
 
     static func install() {
         mark("APP.LAUNCH")
-        NSSetUncaughtExceptionHandler { ex in
-            let cs = ex.callStackSymbols.prefix(16).joined(separator: " << ")
-            mark("APP.EXCEPTION", "\(ex.name.rawValue) | \(ex.reason ?? "-") | \(cs)")
-        }
+        NSSetUncaughtExceptionHandler(diagExceptionHandler)
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
             signal(sig, diagSignalHandler)
         }
     }
+}
+
+// C 函数指针不接受闭包，必须是顶层函数
+private func diagExceptionHandler(_ ex: NSException) {
+    let cs = ex.callStackSymbols.prefix(16).joined(separator: " << ")
+    Diag.mark("APP.EXCEPTION", "\(ex.name.rawValue) | \(ex.reason ?? "-") | \(cs)")
 }
 
 private func diagSignalHandler(_ sig: Int32) {
