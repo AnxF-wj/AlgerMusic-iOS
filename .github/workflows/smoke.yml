@@ -32,12 +32,16 @@ jobs:
 
       - name: Build for simulator
         run: |
-          set -o pipefail
           xcodebuild -project AlgerMusic.xcodeproj -scheme AlgerMusic \
             -configuration Debug -sdk iphonesimulator \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath buildsim \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -30
+            CODE_SIGNING_ALLOWED=NO build > buildsim.log 2>&1 || true
+          if grep -q "BUILD FAILED" buildsim.log; then
+            echo "=== compile errors ==="
+            grep -E "error:" buildsim.log | head -40
+            exit 1
+          fi
 
       - name: Install and launch with autoplay
         run: |
@@ -80,4 +84,5 @@ jobs:
           path: |
             diag-report.txt
             sim.log
+            buildsim.log
           retention-days: 7
