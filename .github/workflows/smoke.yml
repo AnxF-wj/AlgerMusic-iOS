@@ -20,19 +20,12 @@ jobs:
       - name: Pick a simulator
         id: sim
         run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
-d=json.load(sys.stdin)['devices']
-best=''
-for rt,devs in sorted(d.items()):
-    if 'iOS' not in rt: continue
-    for dev in devs:
-        if dev.get('isAvailable') and 'iPhone' in dev['name']:
-            best=dev['udid']; break
-    if best: break
-print(best)
-")
-          if [ -z "$UDID" ]; then echo "no simulator"; xcrun simctl list devices available; exit 1; fi
+          UDID=$(xcrun simctl list devices available | grep -E "^[[:space:]]+iPhone" | head -1 | grep -oE "[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}")
+          if [ -z "$UDID" ]; then
+            echo "no iPhone simulator found"
+            xcrun simctl list devices available
+            exit 1
+          fi
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
@@ -69,14 +62,15 @@ print(best)
             echo
             echo "===== Documents listing ====="
             ls -la "$DATA/Documents" 2>/dev/null || true
-          } | tee diag-report.txt
-          echo "===== crash reports =====" | tee -a diag-report.txt
+          } > diag-report.txt
+          echo "===== crash reports =====" >> diag-report.txt
           find ~/Library/Logs/DiagnosticReports -iname "*AlgerMusic*" -newermt '-15 minutes' 2>/dev/null | head -5 | while read -r f; do
-            echo "--- $f" | tee -a diag-report.txt
-            head -60 "$f" | tee -a diag-report.txt
+            echo "--- $f" >> diag-report.txt
+            head -60 "$f" >> diag-report.txt
           done
-          echo "===== app log (tail 120) =====" | tee -a diag-report.txt
-          grep -iE "crash|fatal|exception|error|AlgerMusic" sim.log 2>/dev/null | tail -120 | tee -a diag-report.txt || true
+          echo "===== app log =====" >> diag-report.txt
+          grep -iE "crash|fatal|exception|AlgerMusic" sim.log 2>/dev/null | tail -150 >> diag-report.txt || true
+          cat diag-report.txt
 
       - name: Upload diagnostics
         if: always()
@@ -87,5 +81,3 @@ print(best)
             diag-report.txt
             sim.log
           retention-days: 7
-
-# smoke test trigger v2
